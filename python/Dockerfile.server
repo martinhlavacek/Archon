@@ -23,8 +23,8 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# Install runtime dependencies for Playwright (minimal set)
-RUN apt-get update && apt-get install -y \
+# Install runtime dependencies for Playwright (minimal set) and pending OS security updates
+RUN apt-get update && apt-get upgrade -y && apt-get install -y \
     wget \
     ca-certificates \
     fonts-liberation \
@@ -68,6 +68,13 @@ ENV PYTHONPATH="/app:$PYTHONPATH"
 ENV PYTHONUNBUFFERED=1
 ENV PATH="/venv/bin:$PATH"
 
+# Run as an unprivileged user. At runtime the process writes only to $HOME
+# (crawl4ai, Hugging Face and other library caches) and /tmp (Chromium, temp files),
+# so the root filesystem can be mounted read-only with those two paths writable.
+RUN groupadd --gid 1000 archon \
+    && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/archon --shell /usr/sbin/nologin archon
+ENV HOME=/home/archon
+
 # Expose Server port
 ARG ARCHON_SERVER_PORT=8181
 ENV ARCHON_SERVER_PORT=${ARCHON_SERVER_PORT}
@@ -76,6 +83,8 @@ EXPOSE ${ARCHON_SERVER_PORT}
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD sh -c "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:${ARCHON_SERVER_PORT}/health')\""
+
+USER 1000:1000
 
 # Run the Server service
 CMD sh -c "python -m uvicorn src.server.main:app --host 0.0.0.0 --port ${ARCHON_SERVER_PORT} --workers 1"
